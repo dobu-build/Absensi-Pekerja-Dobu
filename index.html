@@ -26,7 +26,8 @@
       <div id="clockDisplay" class="text-xs font-mono text-emerald-400 mt-2">Memuat waktu...</div>
     </div>
 
-    <div class="p-5 space-y-4">
+    <!-- HALAMAN FORM ABSENSI -->
+    <div id="formView" class="p-5 space-y-4">
       <!-- Status GPS -->
       <div id="gpsBox" class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
         <span class="mt-0.5">📍</span>
@@ -110,18 +111,50 @@
         </button>
       </form>
 
-      <!-- Notifikasi -->
+      <!-- Notifikasi Error / Peringatan -->
       <div id="alertBox" class="hidden p-3.5 rounded-xl text-sm font-medium text-center"></div>
+    </div>
+
+    <!-- HALAMAN KONFIRMASI / LANDING PAGE SETELAH SUBMIT -->
+    <div id="successLanding" class="hidden p-6 text-center space-y-5">
+      <div class="w-16 h-16 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl font-bold">
+        ✓
+      </div>
+
+      <div class="space-y-1">
+        <h2 id="landingTitle" class="text-xl font-bold text-slate-900">
+          Terima kasih sudah absen MASUK
+        </h2>
+        <p id="landingTime" class="text-xs font-mono text-gray-500"></p>
+      </div>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 text-left space-y-2.5 text-sm">
+        <div class="flex justify-between gap-2 border-b border-slate-200 pb-2">
+          <span class="text-gray-500 font-medium">Nama Pekerja</span>
+          <span id="landingNama" class="font-bold text-slate-900 text-right">-</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-gray-500 font-medium">Nama Project</span>
+          <span id="landingProject" class="font-bold text-slate-900 text-right">-</span>
+        </div>
+      </div>
+
+      <div id="landingQuoteBox" class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold text-sm">
+        Semangat bekerja dan berhati-hati
+      </div>
+
+      <button type="button" onclick="backToForm()" class="w-full py-3.5 bg-slate-900 text-white font-bold rounded-xl shadow hover:bg-slate-800 active:scale-95 transition">
+        Kembali ke Form Absensi
+      </button>
     </div>
   </div>
 
   <p class="text-[11px] text-gray-400 mt-4 text-center">Sistem Absensi Digital • PT Dobu Infratek Indonusa</p>
 
-  <!-- Canvas tersembunyi untuk kompresi foto -->
+  <!-- Canvas tersembunyi untuk kompresi & watermark foto -->
   <canvas id="canvas" class="hidden"></canvas>
 
   <script>
-    // URL Web App Google Apps Script PT Dobu Infratek Indonusa
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyebY3V6D-8euFdNcVsPqykiLOHwtOzdFqgRmQ8wq3JZ__cNT51mmrwTO-Y6KMHHhpd/exec';
 
     let currentStream = null;
@@ -191,7 +224,26 @@
       }
     }
 
-    // 4. Ambil Foto & Kompresi Otomatis (~100 - 150 KB)
+    // Membungkus teks panjang menjadi beberapa baris agar muat di dalam kotak watermark
+    function wrapTextLines(ctx, text, maxWidth) {
+      const words = String(text || '').split(/\s+/).filter(Boolean);
+      const lines = [];
+      let currentLine = '';
+
+      for (const word of words) {
+        const testLine = currentLine ? `${currentLine} ${word}` : word;
+        if (ctx.measureText(testLine).width <= maxWidth) {
+          currentLine = testLine;
+        } else {
+          if (currentLine) lines.push(currentLine);
+          currentLine = word;
+        }
+      }
+      if (currentLine) lines.push(currentLine);
+      return lines;
+    }
+
+    // 4. Ambil Foto, Watermark Besar di Tengah (Timestamp + Lokasi) & Kompresi ~100-150 KB
     function takePhoto() {
       const video = document.getElementById('video');
       const canvas = document.getElementById('canvas');
@@ -204,28 +256,101 @@
 
       const maxWidth = 640;
       const scale = Math.min(1, maxWidth / video.videoWidth);
-      canvas.width = video.videoWidth * scale;
-      canvas.height = video.videoHeight * scale;
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
 
       const ctx = canvas.getContext('2d');
+      ctx.save();
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
 
-      // Watermark waktu di pojok kiri bawah foto
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // Siapkan teks timestamp dan lokasi
       const stampText = document.getElementById('clockDisplay').textContent;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-      ctx.fillRect(0, canvas.height - 28, canvas.width, 28);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '12px sans-serif';
-      ctx.fillText(stampText, 10, canvas.height - 10);
+      const locText = currentAddress
+        ? currentAddress
+        : ((currentLat && currentLng) ? `GPS: ${currentLat}, ${currentLng}` : 'Lokasi belum terkunci');
 
+      const boxMaxWidth = Math.round(canvas.width * 0.88);
+      const innerMaxWidth = boxMaxWidth - 28;
+      const paddingY = 14;
+
+      // Ukuran font besar di tengah foto
+      const timeFontSize = Math.max(18, Math.round(canvas.width * 0.036));
+      const locFontSize = Math.max(15, Math.round(canvas.width * 0.028));
+      const timeLineHeight = Math.round(timeFontSize * 1.25);
+      const locLineHeight = Math.round(locFontSize * 1.25);
+
+      ctx.font = `bold ${timeFontSize}px sans-serif`;
+      const timeLines = wrapTextLines(ctx, stampText, innerMaxWidth);
+
+      ctx.font = `600 ${locFontSize}px sans-serif`;
+      // Batasi maksimal 3 baris lokasi agar wajah/foto tetap terlihat jelas
+      const rawLocLines = wrapTextLines(ctx, locText, innerMaxWidth);
+      const locLines = rawLocLines.slice(0, 3);
+      if (rawLocLines.length > 3) {
+        locLines[2] = locLines[2].slice(0, -3) + '...';
+      }
+
+      const totalTextHeight =
+        (timeLines.length * timeLineHeight) +
+        (locLines.length * locLineHeight) +
+        (locLines.length ? 8 : 0);
+
+      const boxHeight = totalTextHeight + (paddingY * 2);
+      const boxX = Math.round((canvas.width - boxMaxWidth) / 2);
+      const boxY = Math.round((canvas.height - boxHeight) / 2);
+
+      // Kotak latar semi-transparan di tengah foto
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxMaxWidth, boxHeight, 12);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Gambar teks timestamp (warna kuning/emerald cerah agar kontras)
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 1;
+
+      let cursorY = boxY + paddingY;
+      ctx.font = `bold ${timeFontSize}px sans-serif`;
+      ctx.fillStyle = '#fde047';
+      for (const line of timeLines) {
+        ctx.fillText(line, canvas.width / 2, cursorY);
+        cursorY += timeLineHeight;
+      }
+
+      // Gambar teks lokasi di bawah timestamp
+      if (locLines.length) {
+        cursorY += 8;
+        ctx.font = `600 ${locFontSize}px sans-serif`;
+        ctx.fillStyle = '#ffffff';
+        for (const line of locLines) {
+          ctx.fillText(line, canvas.width / 2, cursorY);
+          cursorY += locLineHeight;
+        }
+      }
+
+      // Reset shadow
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+
+      // Kompresi iteratif untuk target ~100 - 150 KB
       let quality = 0.80;
       let dataUrl = canvas.toDataURL('image/jpeg', quality);
       let approxKB = Math.round((dataUrl.length * 3 / 4) / 1024);
 
-      while (approxKB > 150 && quality > 0.35) {
+      while (approxKB > 150 && quality > 0.30) {
         quality -= 0.08;
         dataUrl = canvas.toDataURL('image/jpeg', quality);
         approxKB = Math.round((dataUrl.length * 3 / 4) / 1024);
@@ -243,11 +368,55 @@
 
     function retakePhoto() {
       compressedPhotoBase64 = '';
+      document.getElementById('photoPreview').src = '';
       document.getElementById('photoPreview').classList.add('hidden');
       document.getElementById('video').classList.remove('hidden');
       document.getElementById('btnCapture').classList.remove('hidden');
       document.getElementById('btnRetake').classList.add('hidden');
       document.getElementById('photoInfo').textContent = '';
+    }
+
+    // Reset seluruh field form ke kondisi awal kosong
+    function resetFormFields() {
+      document.getElementById('namaPekerja').value = '';
+      document.getElementById('project').value = '';
+      document.getElementById('catatan').value = '';
+      const masukRadio = document.querySelector('input[name="tipeAbsen"][value="MASUK"]');
+      if (masukRadio) masukRadio.checked = true;
+      retakePhoto();
+      hideAlert();
+    }
+
+    // Tampilkan halaman landing sukses setelah submit berhasil
+    function showSuccessLanding({ nama, project, tipe, timestamp }) {
+      const isMasuk = String(tipe).toUpperCase() === 'MASUK';
+
+      document.getElementById('landingTitle').textContent =
+        `Terima kasih sudah absen ${isMasuk ? 'MASUK' : 'PULANG'}`;
+      document.getElementById('landingTime').textContent = timestamp || document.getElementById('clockDisplay').textContent;
+      document.getElementById('landingNama').textContent = nama;
+      document.getElementById('landingProject').textContent = project;
+
+      const quoteBox = document.getElementById('landingQuoteBox');
+      if (isMasuk) {
+        quoteBox.textContent = 'Semangat bekerja dan berhati-hati';
+        quoteBox.className = 'p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold text-sm';
+      } else {
+        quoteBox.textContent = 'Tenaga Anda sangat berarti untuk kita';
+        quoteBox.className = 'p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-semibold text-sm';
+      }
+
+      document.getElementById('formView').classList.add('hidden');
+      document.getElementById('successLanding').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function backToForm() {
+      document.getElementById('successLanding').classList.add('hidden');
+      document.getElementById('formView').classList.remove('hidden');
+      resetFormFields();
+      startCamera();
+      getLocation();
     }
 
     // 5. Ambil Lokasi GPS Otomatis
@@ -333,9 +502,15 @@
         const result = await res.json();
 
         if (result.status === 'success') {
-          showAlert(`✅ ${result.message} (${result.timestamp})`, 'success');
-          document.getElementById('catatan').value = '';
-          retakePhoto();
+          // Kosongkan nama, project, catatan, dan foto segera setelah submit sukses
+          resetFormFields();
+          // Tampilkan landing page konfirmasi absen
+          showSuccessLanding({
+            nama,
+            project,
+            tipe,
+            timestamp: result.timestamp
+          });
         } else {
           showAlert('❌ Gagal: ' + result.message, 'error');
         }
