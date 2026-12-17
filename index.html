@@ -16,17 +16,22 @@
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col items-center justify-start p-4 pb-10">
+<body class="min-h-screen flex flex-col items-center justify-start p-3 sm:p-4 pb-24">
 
   <div class="w-full max-w-md bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-100">
     <!-- Header -->
-    <div class="bg-slate-900 text-white px-5 py-4">
-      <h1 class="text-lg font-bold tracking-wide">PT Dobu Infratek Indonusa</h1>
-      <p class="text-xs text-slate-300 mt-0.5">Absensi Pekerja Lapangan</p>
-      <div id="clockDisplay" class="text-xs font-mono text-emerald-400 mt-2">Memuat waktu...</div>
+    <div id="mainHeader" class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+      <div>
+        <h1 id="headerTitle" class="text-lg font-bold tracking-wide">PT Dobu Infratek Indonusa</h1>
+        <p id="headerSubtitle" class="text-xs text-slate-300 mt-0.5">Absensi Pekerja Lapangan</p>
+        <div id="clockDisplay" class="text-xs font-mono text-emerald-400 mt-1.5">Memuat waktu...</div>
+      </div>
+      <button type="button" id="headerRefreshBtn" onclick="loadLogs(true)" class="hidden p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200" title="Refresh List Absen">
+        🔄
+      </button>
     </div>
 
-    <!-- HALAMAN FORM ABSENSI -->
+    <!-- TAB 1: HALAMAN FORM ABSENSI -->
     <div id="formView" class="p-5 space-y-4">
       <!-- Status GPS -->
       <div id="gpsBox" class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
@@ -143,11 +148,55 @@
         Semangat bekerja dan berhati-hati
       </div>
 
-      <button type="button" onclick="backToForm()" class="w-full py-3.5 bg-slate-900 text-white font-bold rounded-xl shadow hover:bg-slate-800 active:scale-95 transition">
-        Kembali ke Form Absensi
-      </button>
+      <div class="space-y-2.5">
+        <button type="button" onclick="backToForm()" class="w-full py-3.5 bg-slate-900 text-white font-bold rounded-xl shadow hover:bg-slate-800 active:scale-95 transition">
+          Kembali ke Form Absensi
+        </button>
+        <button type="button" onclick="switchTab('list')" class="w-full py-3 bg-white border border-slate-300 text-slate-800 font-semibold rounded-xl hover:bg-slate-50 active:scale-95 transition">
+          Lihat di List Absen
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 2: HALAMAN LIST ABSEN -->
+    <div id="listView" class="hidden">
+      <!-- Search Bar -->
+      <div class="p-3.5 bg-slate-50 border-b border-gray-200 sticky top-0 z-10">
+        <div class="relative">
+          <input
+            type="text"
+            id="searchLogInput"
+            oninput="renderFilteredLogs()"
+            placeholder="🔍 Cari nama pekerja atau project..."
+            class="w-full pl-3.5 pr-9 py-2 bg-white border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-slate-800 focus:outline-none"
+          />
+          <button type="button" id="btnClearSearch" onclick="clearSearchLog()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-bold">
+            ✕
+          </button>
+        </div>
+        <div id="listCountInfo" class="text-[11px] text-gray-500 mt-1.5 px-1">Memuat daftar absen...</div>
+      </div>
+
+      <!-- Container Daftar Absen -->
+      <div id="logListContainer" class="divide-y divide-gray-100 max-h-[65vh] overflow-y-auto">
+        <div class="p-8 text-center text-sm text-gray-400">Memuat data absen...</div>
+      </div>
     </div>
   </div>
+
+  <!-- Navigasi Bawah -->
+  <nav class="fixed bottom-0 inset-x-0 bg-white border-t border-gray-200 shadow-lg z-20">
+    <div class="max-w-md mx-auto grid grid-cols-2">
+      <button type="button" id="navBtnAbsensi" onclick="switchTab('absensi')" class="py-3 flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold border-t-2 border-slate-900 bg-slate-50/60 transition">
+        <span class="text-base">📍</span>
+        <span class="text-xs">Absensi</span>
+      </button>
+      <button type="button" id="navBtnList" onclick="switchTab('list')" class="py-3 flex flex-col items-center justify-center gap-0.5 text-gray-500 font-medium border-t-2 border-transparent hover:text-slate-800 transition">
+        <span class="text-base">📋</span>
+        <span class="text-xs">List Absen</span>
+      </button>
+    </div>
+  </nav>
 
   <p class="text-[11px] text-gray-400 mt-4 text-center">Sistem Absensi Digital • PT Dobu Infratek Indonusa</p>
 
@@ -162,6 +211,8 @@
     let currentLat = '';
     let currentLng = '';
     let currentAddress = '';
+    let cachedLogs = [];
+    let isLoadingLogs = false;
 
     // 1. Jam Real-time WIB
     function updateClock() {
@@ -175,6 +226,53 @@
     }
     setInterval(updateClock, 1000);
     updateClock();
+
+    // Navigasi Tab (Absensi / List Absen)
+    function switchTab(tabName) {
+      const formView = document.getElementById('formView');
+      const successLanding = document.getElementById('successLanding');
+      const listView = document.getElementById('listView');
+      const navAbsensi = document.getElementById('navBtnAbsensi');
+      const navList = document.getElementById('navBtnList');
+      const headerTitle = document.getElementById('headerTitle');
+      const headerSubtitle = document.getElementById('headerSubtitle');
+      const headerRefreshBtn = document.getElementById('headerRefreshBtn');
+
+      if (tabName === 'list') {
+        formView.classList.add('hidden');
+        successLanding.classList.add('hidden');
+        listView.classList.remove('hidden');
+
+        headerTitle.textContent = 'LIST ABSEN';
+        headerSubtitle.textContent = 'PT Dobu Infratek Indonusa • Data Terbaru';
+        headerRefreshBtn.classList.remove('hidden');
+
+        navList.className = 'py-3 flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold border-t-2 border-slate-900 bg-slate-50/60 transition';
+        navAbsensi.className = 'py-3 flex flex-col items-center justify-center gap-0.5 text-gray-500 font-medium border-t-2 border-transparent hover:text-slate-800 transition';
+
+        stopCamera();
+        loadLogs(false);
+      } else {
+        listView.classList.add('hidden');
+        successLanding.classList.add('hidden');
+        formView.classList.remove('hidden');
+
+        headerTitle.textContent = 'PT Dobu Infratek Indonusa';
+        headerSubtitle.textContent = 'Absensi Pekerja Lapangan';
+        headerRefreshBtn.classList.add('hidden');
+
+        navAbsensi.className = 'py-3 flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold border-t-2 border-slate-900 bg-slate-50/60 transition';
+        navList.className = 'py-3 flex flex-col items-center justify-center gap-0.5 text-gray-500 font-medium border-t-2 border-transparent hover:text-slate-800 transition';
+
+        if (!compressedPhotoBase64) {
+          startCamera();
+        }
+        if (!currentLat || !currentLng) {
+          getLocation();
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
 
     // 2. Muat Master Data (Nama Pekerja & Project)
     async function loadMasterData() {
@@ -202,14 +300,12 @@
       }
     }
 
-    // 3. Inisialisasi Kamera Depan Live
+    // 3. Inisialisasi & Hentikan Kamera Depan Live
     async function startCamera() {
       const video = document.getElementById('video');
       const errEl = document.getElementById('cameraError');
       try {
-        if (currentStream) {
-          currentStream.getTracks().forEach(t => t.stop());
-        }
+        stopCamera();
         currentStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 960 } },
           audio: false
@@ -224,7 +320,13 @@
       }
     }
 
-    // Membungkus teks panjang menjadi beberapa baris agar muat di dalam kotak watermark
+    function stopCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(t => t.stop());
+        currentStream = null;
+      }
+    }
+
     function wrapTextLines(ctx, text, maxWidth) {
       const words = String(text || '').split(/\s+/).filter(Boolean);
       const lines = [];
@@ -266,7 +368,6 @@
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       ctx.restore();
 
-      // Siapkan teks timestamp dan lokasi
       const stampText = document.getElementById('clockDisplay').textContent;
       const locText = currentAddress
         ? currentAddress
@@ -276,7 +377,6 @@
       const innerMaxWidth = boxMaxWidth - 28;
       const paddingY = 14;
 
-      // Ukuran font besar di tengah foto
       const timeFontSize = Math.max(18, Math.round(canvas.width * 0.036));
       const locFontSize = Math.max(15, Math.round(canvas.width * 0.028));
       const timeLineHeight = Math.round(timeFontSize * 1.25);
@@ -286,7 +386,6 @@
       const timeLines = wrapTextLines(ctx, stampText, innerMaxWidth);
 
       ctx.font = `600 ${locFontSize}px sans-serif`;
-      // Batasi maksimal 3 baris lokasi agar wajah/foto tetap terlihat jelas
       const rawLocLines = wrapTextLines(ctx, locText, innerMaxWidth);
       const locLines = rawLocLines.slice(0, 3);
       if (rawLocLines.length > 3) {
@@ -302,7 +401,6 @@
       const boxX = Math.round((canvas.width - boxMaxWidth) / 2);
       const boxY = Math.round((canvas.height - boxHeight) / 2);
 
-      // Kotak latar semi-transparan di tengah foto
       ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
       ctx.beginPath();
       ctx.roundRect(boxX, boxY, boxMaxWidth, boxHeight, 12);
@@ -312,7 +410,6 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Gambar teks timestamp (warna kuning/emerald cerah agar kontras)
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
@@ -328,7 +425,6 @@
         cursorY += timeLineHeight;
       }
 
-      // Gambar teks lokasi di bawah timestamp
       if (locLines.length) {
         cursorY += 8;
         ctx.font = `600 ${locFontSize}px sans-serif`;
@@ -339,13 +435,11 @@
         }
       }
 
-      // Reset shadow
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
 
-      // Kompresi iteratif untuk target ~100 - 150 KB
       let quality = 0.80;
       let dataUrl = canvas.toDataURL('image/jpeg', quality);
       let approxKB = Math.round((dataUrl.length * 3 / 4) / 1024);
@@ -376,7 +470,6 @@
       document.getElementById('photoInfo').textContent = '';
     }
 
-    // Reset seluruh field form ke kondisi awal kosong
     function resetFormFields() {
       document.getElementById('namaPekerja').value = '';
       document.getElementById('project').value = '';
@@ -387,7 +480,6 @@
       hideAlert();
     }
 
-    // Tampilkan halaman landing sukses setelah submit berhasil
     function showSuccessLanding({ nama, project, tipe, timestamp }) {
       const isMasuk = String(tipe).toUpperCase() === 'MASUK';
 
@@ -406,6 +498,7 @@
         quoteBox.className = 'p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-semibold text-sm';
       }
 
+      stopCamera();
       document.getElementById('formView').classList.add('hidden');
       document.getElementById('successLanding').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -502,9 +595,8 @@
         const result = await res.json();
 
         if (result.status === 'success') {
-          // Kosongkan nama, project, catatan, dan foto segera setelah submit sukses
           resetFormFields();
-          // Tampilkan landing page konfirmasi absen
+          cachedLogs = []; // Paksa muat ulang list agar data baru muncul
           showSuccessLanding({
             nama,
             project,
@@ -521,6 +613,103 @@
         btn.textContent = 'KIRIM ABSENSI';
       }
     });
+
+    // 7. Muat & Tampilkan List Absen dari LOG_ABSEN_MENTAH
+    async function loadLogs(forceRefresh) {
+      if (isLoadingLogs) return;
+      if (cachedLogs.length > 0 && !forceRefresh) {
+        renderFilteredLogs();
+        return;
+      }
+
+      isLoadingLogs = true;
+      const container = document.getElementById('logListContainer');
+      const infoEl = document.getElementById('listCountInfo');
+      const refreshBtn = document.getElementById('headerRefreshBtn');
+
+      refreshBtn.classList.add('animate-spin');
+      infoEl.textContent = 'Memperbarui data absen...';
+      container.innerHTML = '<div class="p-8 text-center text-sm text-gray-400">Mengambil data dari server...</div>';
+
+      try {
+        const res = await fetch(`${SCRIPT_URL}?action=getLogs&limit=60`);
+        const data = await res.json();
+
+        if (data.status === 'success') {
+          cachedLogs = Array.isArray(data.logs) ? data.logs : [];
+          renderFilteredLogs();
+        } else {
+          infoEl.textContent = 'Gagal memuat list absen';
+          container.innerHTML = `<div class="p-6 text-center text-sm text-red-600">${escapeHtml(data.message || 'Gagal memuat data')}</div>`;
+        }
+      } catch (err) {
+        infoEl.textContent = 'Koneksi gagal';
+        container.innerHTML = '<div class="p-6 text-center text-sm text-red-600">Tidak dapat memuat list absen. Tekan tombol refresh.</div>';
+      } finally {
+        isLoadingLogs = false;
+        refreshBtn.classList.remove('animate-spin');
+      }
+    }
+
+    function renderFilteredLogs() {
+      const container = document.getElementById('logListContainer');
+      const infoEl = document.getElementById('listCountInfo');
+      const query = document.getElementById('searchLogInput').value.trim().toLowerCase();
+      const clearBtn = document.getElementById('btnClearSearch');
+
+      clearBtn.classList.toggle('hidden', !query);
+
+      const filtered = query
+        ? cachedLogs.filter(item =>
+            String(item.nama || '').toLowerCase().includes(query) ||
+            String(item.project || '').toLowerCase().includes(query) ||
+            String(item.tipe || '').toLowerCase().includes(query)
+          )
+        : cachedLogs;
+
+      infoEl.textContent = `Menampilkan ${filtered.length} dari ${cachedLogs.length} data absen terbaru`;
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="p-8 text-center text-sm text-gray-400">Tidak ada data absen yang cocok.</div>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(item => {
+        const isMasuk = String(item.tipe || '').toUpperCase() === 'MASUK';
+        const badgeClass = isMasuk
+          ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+          : 'text-rose-700 bg-rose-50 border border-rose-200';
+        const imgSrc = item.thumbUrl || '';
+        const initials = (String(item.nama || '?').trim()[0] || '?').toUpperCase();
+
+        return `
+          <div class="p-3.5 flex items-center gap-3.5 hover:bg-slate-50 transition">
+            <div class="w-16 h-16 rounded-lg bg-slate-200 overflow-hidden shrink-0 flex items-center justify-center border border-gray-200 relative">
+              ${imgSrc
+                ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.nama)}" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+                   <span class="hidden w-full h-full items-center justify-center font-bold text-slate-600 text-base">${initials}</span>`
+                : `<span class="flex w-full h-full items-center justify-center font-bold text-slate-600 text-base">${initials}</span>`
+              }
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(item.nama || '-')}</div>
+              <div class="text-xs font-mono text-gray-500 mt-0.5">${escapeHtml(item.timestamp || '-')}</div>
+              <div class="text-[11px] text-gray-600 truncate mt-0.5">${escapeHtml(item.project || '')}</div>
+            </div>
+            <div class="shrink-0">
+              <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold tracking-wide ${badgeClass}">
+                ${escapeHtml(item.tipe || '-')}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function clearSearchLog() {
+      document.getElementById('searchLogInput').value = '';
+      renderFilteredLogs();
+    }
 
     function showAlert(msg, type) {
       const box = document.getElementById('alertBox');
