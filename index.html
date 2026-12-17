@@ -121,9 +121,7 @@
   <canvas id="canvas" class="hidden"></canvas>
 
   <script>
-    // =========================================================================
-    // KONFIGURASI UTAMA: GANTI DENGAN URL WEB APP APPS SCRIPT ANDA (/exec)
-    // =========================================================================
+    // URL Web App Google Apps Script PT Dobu Infratek Indonusa
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyebY3V6D-8euFdNcVsPqykiLOHwtOzdFqgRmQ8wq3JZ__cNT51mmrwTO-Y6KMHHhpd/exec';
 
     let currentStream = null;
@@ -150,12 +148,6 @@
       const selNama = document.getElementById('namaPekerja');
       const selProj = document.getElementById('project');
 
-      if (!SCRIPT_URL || SCRIPT_URL.includes('GANTI_DENGAN')) {
-        selNama.innerHTML = '<option value="">[Set SCRIPT_URL dulu di index.html]</option>';
-        selProj.innerHTML = '<option value="">[Set SCRIPT_URL dulu di index.html]</option>';
-        return;
-      }
-
       try {
         const res = await fetch(`${SCRIPT_URL}?action=getMaster`);
         const data = await res.json();
@@ -166,6 +158,8 @@
           selProj.innerHTML = '<option value="">-- Pilih Project --</option>' +
             data.project.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
         } else {
+          selNama.innerHTML = '<option value="">Gagal memuat data</option>';
+          selProj.innerHTML = '<option value="">Gagal memuat data</option>';
           showAlert('Gagal memuat daftar pekerja: ' + data.message, 'error');
         }
       } catch (err) {
@@ -208,19 +202,17 @@
         return;
       }
 
-      // Resize ke lebar maksimal 640px agar ukuran file stabil di kisaran 100-150 KB
       const maxWidth = 640;
       const scale = Math.min(1, maxWidth / video.videoWidth);
       canvas.width = video.videoWidth * scale;
       canvas.height = video.videoHeight * scale;
 
       const ctx = canvas.getContext('2d');
-      // Mirror balik agar hasil foto tidak terbalik
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      // Tambahkan watermark waktu di pojok kiri bawah foto
+      // Watermark waktu di pojok kiri bawah foto
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       const stampText = document.getElementById('clockDisplay').textContent;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
@@ -229,7 +221,6 @@
       ctx.font = '12px sans-serif';
       ctx.fillText(stampText, 10, canvas.height - 10);
 
-      // Kompresi iteratif untuk target ~100-150 KB
       let quality = 0.80;
       let dataUrl = canvas.toDataURL('image/jpeg', quality);
       let approxKB = Math.round((dataUrl.length * 3 / 4) / 1024);
@@ -279,7 +270,6 @@
           status.textContent = 'GPS Terkunci ✓';
           coords.textContent = `${currentLat}, ${currentLng} (akurasi ±${Math.round(pos.coords.accuracy)}m)`;
 
-          // Reverse geocoding opsional via Nominatim (gratis)
           try {
             const geoRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${currentLat}&lon=${currentLng}&accept-language=id`);
             const geoData = await geoRes.json();
@@ -335,7 +325,6 @@
       };
 
       try {
-        // Menggunakan text/plain agar terhindar dari CORS preflight di Apps Script
         const res = await fetch(SCRIPT_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -377,7 +366,6 @@
       })[m]);
     }
 
-    // Jalankan saat halaman dimuat
     window.addEventListener('DOMContentLoaded', () => {
       loadMasterData();
       startCamera();
